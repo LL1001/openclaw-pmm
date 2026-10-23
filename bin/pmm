@@ -1,0 +1,203 @@
+#!/usr/bin/env node
+// pmm — Project Memory Manager (Git-native)
+import { c, log, VERSION, die, findRoot } from "../lib/core.js";
+import path from "node:path";
+import * as C from "../lib/commands.js";
+import { printHookStatus } from "../lib/hooks.js";
+import { cmdCapture, cmdBackfill, cmdCurate, cmdMaintain } from "../lib/capture.js";
+import { verifyLive, backup, restore, audit } from "../lib/ops.js";
+import { cmdInfra } from "../lib/infra.js";
+
+const BOOL = new Set([
+  "force", "noGit", "noCommit", "all", "json", "deep", "strict", "allowEmpty",
+  "noAutoRecord", "noSecretScan", "dryRun", "list", "help", "version", "quiet",
+  "local",
+]);
+const VALUE = new Set([
+  "path", "slug", "budget", "at", "since", "record", "intent", "status", "actor",
+  "session", "out", "type", "limit", "title", "body", "message", "severity", "skip",
+  "fromDir", "debounce", "minutes", "to", "host", "user", "port", "jump", "alias",
+  "deploy", "purpose", "authFile",
+]);
+
+function parse(argv) {
+  const opts = { _: [], verify: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "-m") {
+      opts.message = argv[++i] ?? "";
+      continue;
+    }
+    if (a === "-a") {
+      opts.all = true;
+      continue;
+    }
+    if (a === "-h") {
+      opts.help = true;
+      continue;
+    }
+    if (a === "-V") {
+      opts.version = true;
+      continue;
+    }
+    if (a.startsWith("--")) {
+      let key = a.slice(2);
+      let val = null;
+      const eq = key.indexOf("=");
+      if (eq !== -1) {
+        val = key.slice(eq + 1);
+        key = key.slice(0, eq);
+      }
+      if (key === "verify") {
+        opts.verify.push(val ?? argv[++i] ?? "");
+        continue;
+      }
+      if (key === "skip") {
+        opts.skip = val ?? (argv[i + 1] && !argv[i + 1].startsWith("-") ? argv[++i] : true);
+        continue;
+      }
+      // normalize kebab-case flags to camelCase (--from-dir -> fromDir)
+      key = key.replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+      if (BOOL.has(key)) {
+        opts[key] = val === null ? true : val !== "false";
+        continue;
+      }
+      if (VALUE.has(key)) {
+        opts[key] = val ?? argv[++i] ?? "";
+        continue;
+      }
+      // unknown flag: keep as boolean to stay forgiving
+      opts[key] = val === null ? true : val;
+      continue;
+    }
+    opts._.push(a);
+  }
+  return opts;
+}
+
+function help() {
+  log(`pmm ${VERSION} — Project Memory Manager（Git 原生）
+
+用法：pmm <command> [options]
+
+核心
+  init [path]                 初始化 .pmm/、安装 Git hooks、写入 registry
+  commit [-a] -m "msg"        提交代码 + 档案（自动补 devlog 草稿、密钥扫描）
+  context [--at <sha>] [--deep] [--budget N]
+                              恢复简报（默认 ≤8k 字符）
+  change [--since <sha>]      本次会话/自某提交以来的变化
+  status                      一行健康摘要
+
+追溯与恢复
+  show <sha|path>             代码摘要 + 该版本的档案快照
+  trace <sha|path>            提交 ↔ 档案 双向追溯
+  checkout <sha|tag>          代码与档案一起回到该版本
+  restore <sha> <path>        恢复单个文件
+  revert <sha>                反向提交（保留历史）
+  archive [ref] [--out f]     导出含 .pmm/ 的交付包
+  milestone <name>            打里程碑 tag
+
+维护
+  log --draft | --list        生成 devlog 草稿 / 列出记录
+  capture --session <key>     从 OpenClaw 会话轨迹自动生成记录（hook 调用）
+  backfill [--since <ref>]    为缺少档案的历史提交补记（不改写历史）
+  curate --missed             漏记检查与补偿（cron 调用）
+  backup [path] [--out f]     打包代码 + Git + 档案（tar.gz + manifest）
+  restore <archive> --to dir  在干净目录恢复备份并校验
+  audit [path]                密钥、重复 id、档案增长、缺失档案检查
+  infra [list|show|add|verify] 基础设施与 SSH 连接记忆
+  verify [--json]             档案完整性、漂移、密钥检查
+  verify --live               文档断言 vs 实际容器/端口/HTTP
+  doctor [--json]             仓库 / hook / 索引体检
+  index                       重建检索索引
+  search <kw> [--type devlog] 检索档案
+  hooks [install|uninstall|status]
+
+示例
+  pmm init
+  pmm commit -a -m "feat(app): switch model" --intent "why this change" \\
+      --verify "curl /health => 200"
+  pmm context --at 3f9a1c2
+`);
+}
+
+const argv = process.argv.slice(2);
+const opts = parse(argv);
+const cmd = opts._.shift();
+
+if (opts.version || cmd === "version") {
+  log(VERSION);
+  process.exit(0);
+}
+if (opts.help || !cmd || cmd === "help") {
+  help();
+  process.exit(0);
+}
+
+const commands = {
+  init: C.cmdInit,
+  commit: C.cmdCommit,
+  context: C.cmdContext,
+  change: C.cmdChange,
+  status: C.cmdStatus,
+  show: C.cmdShow,
+  trace: C.cmdTrace,
+  verify: C.cmdVerify,
+  doctor: C.cmdDoctor,
+  search: C.cmdSearch,
+  index: C.cmdIndex,
+  log: C.cmdLog,
+  milestone: C.cmdMilestone,
+  archive: C.cmdArchive,
+  checkout: C.cmdCheckout,
+  restore: C.cmdRestore,
+  revert: C.cmdRevert,
+  hook: C.cmdHook,
+  capture: cmdCapture,
+  backfill: cmdBackfill,
+  curate: cmdCurate,
+  maintain: cmdMaintain,
+  backup: (o) => backup(o._[0] || findRoot(), o),
+  restore: (o) => restore(o._[0], o),
+  audit: (o) => audit(o._[0] || findRoot(), o),
+  infra: cmdInfra,
+};
+
+try {
+  if (cmd === "hooks") {
+    const sub = opts._[0];
+    const root = findRoot();
+    if (sub === "status" || !sub) {
+      printHookStatus(root);
+    } else if (sub === "install") {
+      const { installHooks } = await import("../lib/hooks.js");
+      const list = installHooks(root, process.argv[1]);
+      log(`已安装：${list.join(", ")}`);
+    } else if (sub === "uninstall") {
+      const { uninstallHooks } = await import("../lib/hooks.js");
+      const list = uninstallHooks(root);
+      log(`已移除：${list.join(", ")}`);
+    } else {
+      die(`未知子命令：hooks ${sub}`);
+    }
+    process.exit(0);
+  }
+
+  const fn = commands[cmd];
+  if (!fn) die(`未知命令：${cmd}（pmm help）`);
+  if (cmd === "verify" && opts.live) {
+    const rcLive = await verifyLive(opts._[0] ? path.resolve(opts._[0]) : findRoot(), opts);
+    const rcStatic = await C.cmdVerify(opts);
+    process.exit(rcLive || rcStatic);
+  }
+  const code = await fn(opts);
+  process.exit(code ?? 0);
+} catch (e) {
+  if (e?.pmmExit) {
+    console.error(`${c.red("pmm:")} ${e.message}`);
+    process.exit(e.pmmExit);
+  }
+  console.error(`${c.red("pmm:")} ${e?.message || e}`);
+  if (process.env.PMM_DEBUG) console.error(e?.stack);
+  process.exit(1);
+}

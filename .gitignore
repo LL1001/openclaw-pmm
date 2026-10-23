@@ -1,0 +1,11 @@
+node_modules/
+*.tgz
+*.tar.gz
+.DS_Store
+coverage/
+
+# Runtime artifacts inside project archives
+.pmm/cache/
+.pmm/state/
+.pmm/evidence/
+.pmm/handoff/

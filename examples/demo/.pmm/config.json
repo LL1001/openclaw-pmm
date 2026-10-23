@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "slug": "demo",
+  "name": "Demo Service",
+  "codePaths": ["."],
+  "codeExclude": [".pmm/**", "*.md", "docs/**", ".gitignore", "LICENSE", "*.txt"],
+  "budget": 8000,
+  "strict": false,
+  "createdAt": "2026-01-15T09:00:00+08:00"
+}
