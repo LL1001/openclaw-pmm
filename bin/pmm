@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 // pmm — Project Memory Manager (Git-native)
 import { c, log, VERSION, die, findRoot } from "../lib/core.js";
-import path from "node:path";
 import * as C from "../lib/commands.js";
 import { printHookStatus } from "../lib/hooks.js";
-import { cmdCapture, cmdBackfill, cmdCurate, cmdMaintain } from "../lib/capture.js";
+import { retiredCapture, cmdBackfill, cmdMaintain } from "../lib/maintenance.js";
 import { verifyLive, backup, restore, audit } from "../lib/ops.js";
 import { cmdInfra } from "../lib/infra.js";
 
@@ -99,9 +98,8 @@ function help() {
 
 维护
   log --draft | --list        生成 devlog 草稿 / 列出记录
-  capture --session <key>     从 OpenClaw 会话轨迹自动生成记录（hook 调用）
-  backfill [--since <ref>]    为缺少档案的历史提交补记（不改写历史）
-  curate --missed             漏记检查与补偿（cron 调用）
+  backfill [--since <ref>]    生成本项目补记草稿（不提交）
+  maintain                    仅审计当前项目
   backup [path] [--out f]     打包代码 + Git + 档案（tar.gz + manifest）
   restore <archive> --to dir  在干净目录恢复备份并校验
   audit [path]                密钥、重复 id、档案增长、缺失档案检查
@@ -150,15 +148,14 @@ const commands = {
   milestone: C.cmdMilestone,
   archive: C.cmdArchive,
   checkout: C.cmdCheckout,
-  restore: C.cmdRestore,
   revert: C.cmdRevert,
   hook: C.cmdHook,
-  capture: cmdCapture,
+  capture: retiredCapture,
   backfill: cmdBackfill,
-  curate: cmdCurate,
+  curate: retiredCapture,
   maintain: cmdMaintain,
   backup: (o) => backup(o._[0] || findRoot(), o),
-  restore: (o) => restore(o._[0], o),
+  restore: (o) => o.to !== undefined ? restore(o._[0], o) : C.cmdRestore(o),
   audit: (o) => audit(o._[0] || findRoot(), o),
   infra: cmdInfra,
 };
@@ -186,7 +183,7 @@ try {
   const fn = commands[cmd];
   if (!fn) die(`未知命令：${cmd}（pmm help）`);
   if (cmd === "verify" && opts.live) {
-    const rcLive = await verifyLive(opts._[0] ? path.resolve(opts._[0]) : findRoot(), opts);
+    const rcLive = await verifyLive(findRoot(opts._[0]), opts);
     const rcStatic = await C.cmdVerify(opts);
     process.exit(rcLive || rcStatic);
   }

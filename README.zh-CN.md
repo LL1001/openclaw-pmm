@@ -2,7 +2,7 @@
 
 **给 AI 代理用的 Git 原生项目记忆。** PMM 把项目真正需要的背景、架构、环境、部署、决策、事故和开发记录，与代码一起放进 `.pmm/`，随 Git 版本化。
 
-[English](README.md) · MIT License · v1.0.0 · Node.js ≥ 18 · Git ≥ 2.30
+[English](README.md) · MIT License · Node.js ≥ 18 · Git ≥ 2.30
 
 ---
 
@@ -20,7 +20,7 @@ PMM 把项目记忆变成**文件 + Git** 的问题，而不是提示词的问�
 
 - **有上限的恢复简报**：`pmm context` 输出 ≤8k 字符——是什么、怎么跑、现状、模块、最近变更、决策、下一步、未验证项。
 - **代码与档案同提交**：`pmm commit` 用一个提交保存代码和 `.pmm/`，并写入结构化 trailer。
-- **自动记录**：OpenClaw hook 从真实会话捕获代码改动、运维操作和排障过程，不需要手动执行 `pmm`。
+- **主动记录**。AI 或开发者在任务结束时审阅改动并执行 `pmm commit`。PMM 不读取会话轨迹，也不在后台提交。
 - **历史补记**：PMM 之前的提交可以事后关联，**不改写 Git 历史**。
 - **双向追溯**：记录指向提交，提交指向记录。
 - **实际校验**：把文档里的端口、容器、HTTP 健康检查与本机现状对比；远程项保持 `UNKNOWN`，不假装已验证。
@@ -52,28 +52,17 @@ PMM 把项目记忆变成**文件 + Git** 的问题，而不是提示词的问�
    代码 + 档案 + trailer（PMM-Record / Intent / Verify / Describes）
 ```
 
-自动记录（可选 OpenClaw 集成）：
-
-```text
-message:sent / 会话边界
-  → hook 启动分离进程 `pmm capture --session <key>`（不调用 LLM）
-  → 读取会话轨迹，提取命令、文件、结果
-  → 写入对应项目的 devlog / incident
-  → 只提交档案，用 PMM-Describes 关联代码版本
-```
-
 ## 环境要求
 
 - Node.js 18+
 - Git 2.30+（`git switch`、trailer、archive）
-- 可选：OpenClaw Gateway（自动记录与 Skill）
-
-**无运行时 npm 依赖。**
+- 备份与恢复使用 GNU tar 和 gzip，备份目标文件系统需支持硬链接。
+- OpenClaw 可选。CLI 本身不需要运行时 npm 依赖。
 
 ## 安装
 
 ```bash
-git clone https://github.com/<you>/openclaw-pmm.git
+git clone https://github.com/LL1001/openclaw-pmm.git
 cd openclaw-pmm
 
 # 方式 A：链接 CLI
@@ -82,27 +71,20 @@ npm link                 # 或 ./install.sh
 ./bin/pmm --version
 ```
 
-OpenClaw 集成（可选）：
+如使用 OpenClaw，将本仓库的 `skills/pmm/` 复制到工作区的 `skills/` 下，并确保代理能在 PATH 中找到新版 `pmm`。
 
-```bash
-cp -r skills/pmm <workspace>/skills/
-cp -r hooks/pmm-capture <workspace>/hooks/
-openclaw hooks enable pmm-capture
-export PMM_BIN="$PWD/bin/pmm"
-```
+### 从 v1.0.0 升级
 
-建议再加两个纯命令型自动化（不调用模型）：
-
-| 名称 | 频率 | 命令 |
-| --- | --- | --- |
-| `pmm-capture-recent` | 每 10 分钟 | `pmm capture --recent --minutes 120 --quiet` |
-| `pmm-maintain-daily` | 每日 04:30 | `pmm maintain --since "2 days ago" --quiet` |
+更新 CLI 和 Skill，停用旧的 `pmm-capture` Hook、`pmm-capture-recent` 和 `pmm-maintain-daily` 任务。检查这些任务实际引用的路径，直接指向旧版脚本的任务仍会执行旧逻辑。保留项目自己的 Git hooks。
 
 ## 快速开始
 
 ```bash
 cd /srv/my-project
 pmm init
+# 确认初始档案内容后提交
+git add .pmm
+pmm commit -m "docs: initialize project memory"
 pmm context
 
 # 改代码后
@@ -131,9 +113,8 @@ pmm backup --out /backups/my-project.tgz
 | `pmm revert <sha>` | 反向提交，保留历史 |
 | `pmm archive [ref]` | 导出含档案的交付包 |
 | `pmm milestone <name>` | 打里程碑 tag |
-| `pmm capture --session <key>` | 从会话轨迹生成记录 |
-| `pmm backfill [--since <ref>]` | 为旧提交补记 |
-| `pmm maintain` | 日常维护 + 审计 |
+| `pmm backfill [--since <ref>]` | 在当前项目生成待审阅的补记草稿，不暂存、不提交 |
+| `pmm maintain` | 只审计当前项目 |
 | `pmm verify [--live]` | 静态/实际校验 |
 | `pmm audit` | 密钥、重复、增长、缺失档案 |
 | `pmm backup` / `restore` | 整目录备份与恢复 |
@@ -155,18 +136,9 @@ PMM-Status: done
 PMM-Actor: ai
 ```
 
-`pmm commit` 会自动写入。`PMM-Describes` 把“只含档案的提交”关联到代码提交（或工作区的 `worktree:<hash>`），恢复时知道档案描述的是哪个代码版本。
+`pmm init` 只准备档案和 Git hooks。开发者或代理负责检查 `git status`、更新项目档案并执行 `pmm commit`。仅在确认全部文件都属于本次任务时使用 `-a`。无代码改动的排障也可单独提交 incident。
 
-**原则**：PMM 不存 diff、不存文件快照——那是 Git 的事。
-
-## 自动记录
-
-- 由 `message:sent` 和会话边界触发。
-- hook 启动分离进程后立即返回，不阻塞回复。
-- **不调用 LLM**：解析本地轨迹，提取命令、退出码、改动文件、助手结论，写成 Markdown。
-- 内容指纹去重；同一会话 30 分钟内合并追加。
-- 没有档案的提交由 `backfill` 事后关联，不改写历史。
-- 跨项目会话按每轮证据归属（`cd` 路径、写入文件）；纯聊天不写记录。
+在多个项目中工作时，进入各自仓库分别执行命令。遇到嵌套 Git 仓库时，PMM 会停止向上查找。已设置的 `PMM_ROOT` 必须与当前项目一致。旧版 `capture` 和 `curate` 命令仅作兼容，直接返回。
 
 ## 跨会话恢复
 
@@ -185,7 +157,11 @@ pmm backup /srv/my-project --out /backups/my-project.tgz
 pmm restore /backups/my-project.tgz --to /srv/restore
 ```
 
-包里含代码、`.git`、`.pmm/`，以及生成的 `.pmm/handoff/connections.md`（主机/用户/端口/跳板/目录，不含口令/私钥）。
+把压缩包与旁边的 `.manifest.json` 清单一起保存。输出路径须在项目外，且不能覆盖已有备份。建议在写入任务结束后再备份。项目目录外的数据卷和数据库要另行备份。
+
+仅恢复可信来源的备份。恢复时先检查大小和 SHA-256，再在临时目录核对项目名、Git HEAD、对象和 PMM 档案。全部通过后移入空目标目录。缺清单的旧包无法直接恢复。只恢复一个文件时使用 `pmm restore <sha> <path>`。
+
+备份含工作区文件、Git 历史和项目档案。服务器表存在时还会生成连接快照。即使 Git 忽略了某个文件，它也可能进入压缩包。请妥善保管备份。
 
 ## 基础设施与连接
 
@@ -212,26 +188,21 @@ pmm infra verify prod
 - `.pmm/` 不写密钥，只写“在哪里”。
 - `pmm commit` 扫描暂存 diff，命中疑似密钥即阻止。
 - `pmm audit` 扫描已跟踪与未跟踪文件，支持 `.pmm/auditignore` 豁免测试夹具。
-- hook 与自动化只执行本地命令；capture 不发起网络请求。
 - 档案是纯文本，可以直接 `git diff` 审阅。
 
 ## 限制
 
-- 轨迹导出会脱敏部分命令输出，自动记录以命令、退出码与结论为主。
-- 一个会话同时改多个项目时按每轮证据归属；无关项目请分开会话。
 - `verify --live` 只能证明本机；远程项按设计标 `UNKNOWN`。
-- 自动记录需要 OpenClaw；其余功能独立可用。
 
 ## 目录结构
 
 ```text
 bin/pmm                 CLI 入口
-lib/                    核心、命令、hooks、模板、索引、capture、ops、infra
+lib/                    核心、命令、hooks、模板、索引、maintenance、ops、infra
 skills/pmm/SKILL.md     OpenClaw Skill（行为契约）
-hooks/pmm-capture/      OpenClaw 内部 hook
 docs/ARCHITECTURE.md    设计说明
 examples/demo/.pmm/     脱敏示例档案
-test/                   run / capture / ops / stability 测试
+test/                   run / workflow / ops / restore 测试
 ```
 
 ## 许可证

@@ -1,7 +1,7 @@
 {
   "name": "openclaw-pmm",
   "version": "1.0.0",
-  "description": "Git-native project memory for AI agents: project context, decisions, deployment, and automatic development records.",
+  "description": "Git-native project memory for AI agents: project context, decisions, deployment, and explicit development records.",
   "type": "module",
   "bin": {
     "pmm": "./bin/pmm"
@@ -9,7 +9,6 @@
   "files": [
     "bin",
     "lib",
-    "hooks",
     "skills",
     "docs",
     "examples",
@@ -19,7 +18,7 @@
     "install.sh"
   ],
   "scripts": {
-    "test": "bash test/run-tests.sh && bash test/capture-tests.sh && bash test/ops-tests.sh && bash test/stability-tests.sh"
+    "test": "bash test/run-tests.sh && bash test/workflow-tests.sh && bash test/ops-tests.sh && bash test/restore-tests.sh"
   },
   "engines": {
     "node": ">=18"

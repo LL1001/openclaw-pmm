@@ -48,6 +48,7 @@ pmm init >/dev/null 2>&1
 CNT=$(grep -c ">>> pmm v1 >>>" "$REPO/.git/hooks/pre-commit")
 check "hook marker not duplicated" 1 "$CNT"
 
+git add .pmm && pmm commit -m "docs: initialize project" >/dev/null || exit 1
 say "commit 1 (auto draft)"
 mkdir -p src
 printf 'export const a = 1;\n' > src/a.js
