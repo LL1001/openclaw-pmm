@@ -7,8 +7,7 @@ metadata:
 
 # PMM — Project Memory Manager
 
-`.pmm/` 是项目的长期记忆，与代码**同仓同提交**。CLI 在本技能目录的 `../../pmm/bin/pmm`
-（可执行文件，可直接调用；也可 `node <workspace>/pmm/bin/pmm`）。
+`.pmm/` 是项目的长期记忆，与代码**同仓同提交**。通过 PATH 中的 `pmm` 运行。
 
 ## 何时必须用
 
@@ -37,7 +36,7 @@ pmm context     # ≤8k 恢复简报：是什么/怎么跑/现状/最近记录/�
 | 踩坑/故障 | 写 `.pmm/incidents/INC-YYYYMMDD-*.md` |
 | 阶段完成/方向变化 | 重写 `.pmm/status.md` 对应小节（不要追加历史） |
 
-## 会话结束（有代码变更时）
+## 任务结束（有代码变更时）
 
 ```bash
 pmm commit -a -m "feat(scope): 一句话" \
@@ -57,18 +56,13 @@ pmm commit -a -m "feat(scope): 一句话" \
 5. 提交前确认 `git status`，不要误提交无关文件。
 6. 不擅自 `git push`。
 
-## 自动记录（P3，默认开启）
+## 项目隔离与主动交接
 
-不需要手动运行任何命令来“保存记忆”。`pmm-capture` hook 会在每次回复后读取本会话轨迹，
-自动为已绑定的 `.pmm` 项目生成记录：
+PMM 不采集会话或自动提交。对每个项目分别进入仓库，确认 `pmm status` 的根目录和 Git 暂存内容。仅在所有改动都属于本次任务时才使用 `-a`，否则只暂存本次改动。不要混入用户原有的暂存内容。
 
-- **有代码提交**：优先用 `pmm commit` 把代码与档案放进同一个 Commit（trailer 关联）。
-- **无代码提交**：运维、排障、环境变更、决策也会被记录（命令、退出码、改动路径、结论）。
-- **漏记补偿**：每 10 分钟扫描最近会话；每日 04:30（Asia/Shanghai）补记缺少档案的历史提交。
-- **不要做的**：不要为了“让 PMM 记住”而重复手写 devlog；先看 `.pmm/devlog/` 是否已自动生成。
+有价值的部署、排障和技术决策即使没有改动源码，也要在对应项目更新档案并按任务授权主动提交。只读检查和普通聊天不提交。交接前执行 `pmm verify`。若提交失败或未获授权，告知哪些改动尚未提交。
 
-如果自动记录写错了：直接修正该 devlog 并 `pmm commit -m "docs(pmm): correct auto record"`，
-不要删除后重写历史。
+`pmm backfill` 只生成草稿。备份时将压缩包与同名 `.manifest.json` 一起保留，恢复时使用空目录。
 
 ## 恢复历史版本（交给 Git，不要自创）
 
@@ -94,6 +88,6 @@ pmm archive <sha>         # 导出含 .pmm/ 的交付包
 
 ## 失败处理
 
-- `pmm` 不存在：按 README 安装并把 `pmm` 加入 `PATH`，或设置 `PMM_BIN`。
+- `pmm` 不存在：按 README 安装并把 `pmm` 加入 `PATH`。
 - 不是 Git 仓库：`pmm init --no-git` 降级可用（无恢复/追溯），并在 `project.md` 标注。
 - hook 阻断提交：按提示删除密钥或改用 `pmm commit`；不要 `--no-verify` 绕过。

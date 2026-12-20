@@ -74,21 +74,11 @@ PMM-Code: <sha | none>
 
 Sections that would exceed the budget are skipped; each is truncated independently. The default budget is 8000 characters.
 
-## Automatic capture
+## Project boundaries and explicit recording
 
-```text
-OpenClaw internal hook (message:sent, command:new/reset, session:auto-reset, compaction)
-  → spawn detached `pmm capture --session <key>` (no model call)
-  → `openclaw sessions export-trajectory` (local redacted bundle)
-  → parse tool.call / tool.result / user.message / assistant.message
-  → resolve the project from `cd` paths and written file paths
-  → fingerprint dedupe (6h) + 30-minute coalescing
-  → write devlog/incident, commit only the archive
-```
+PMM never exports session trajectories. Only an explicit `pmm commit` creates a commit. Git hooks check records and update derived indexes. Legacy capture and curate commands return without reading a session. `maintain` audits the current project only.
 
-Capture never calls a model. The only token cost of PMM is reading the brief in a new session.
-
-If a commit exists without a `PMM-Record`, `pmm backfill` creates a record that points at that commit. History is never rewritten.
+The CLI stops at the nearest Git or PMM root. The registry distinguishes same-name repositories by location. `backfill` writes drafts linked to missing commits and leaves review and staging to the caller.
 
 ## Live verification
 
@@ -103,20 +93,19 @@ Rows marked `remote`/`production` are reported as `UNKNOWN`; the local machine c
 
 ## Backup and restore
 
-`pmm backup` creates a tarball of the project directory (including `.git`), excluding derived data, dependencies, and caches. It writes a manifest with size, SHA-256, HEAD, and dirty-file count. Before packing, it generates `.pmm/handoff/connections.md`, a secret-free connection snapshot.
+A backup requires a fresh destination outside the working tree. GNU tar applies anchored exclusions before the project operand and includes the generated connection snapshot from a separate staging area. A failed tar process publishes neither file.
 
-`pmm restore` extracts into an empty directory, reports HEAD and dirty state, and runs `pmm verify`.
+Restore requires a matching sidecar manifest. Size and SHA-256 checks precede extraction. The extracted project must pass layout, HEAD, Git object and PMM checks before a same-filesystem rename. A checksum cannot authenticate an untrusted source.
 
 ## Security model
 
 - The write path is the boundary: `pmm commit` scans staged diffs; `pmm audit` scans tracked and untracked text files.
 - `.pmm/auditignore` is an explicit allowlist for test fixtures.
 - Credentials are stored as locations only. `pmm infra verify` reads a password file, extracts the value after `user:` if present, writes a 0600 temporary file, and deletes it.
-- Hooks and automations execute local commands only.
+- Git hooks execute local commands only.
 
 ## Failure behavior
 
 - A missing `.pmm/` is an error for project commands, never a silent no-op.
-- Capture failures leave no partial record; the next hook or `pmm maintain` retries.
 - A broken backup fails restore before producing a half-restored tree.
 - `verify` exits non-zero on integrity problems; `audit` exits non-zero on secrets or duplicate IDs.

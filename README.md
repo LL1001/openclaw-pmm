@@ -2,7 +2,7 @@
 
 **Git-native project memory for AI agents.** PMM keeps the project context an AI actually needs — background, architecture, environment, deployment, decisions, incidents, and development history — versioned together with the code in `.pmm/`.
 
-[中文说明](README.zh-CN.md) · MIT License · v1.0.0 · Node.js ≥ 18 · Git ≥ 2.30
+[中文说明](README.zh-CN.md) · MIT License · Node.js ≥ 18 · Git ≥ 2.30
 
 ---
 
@@ -20,7 +20,7 @@ PMM makes project memory a **file-and-Git problem** instead of a prompt problem:
 
 - **Bounded context brief** — `pmm context` prints ≤8k characters: what it is, how to run it, current state, modules, recent changes, decisions, next steps, unverified items.
 - **Co-committed memory** — `pmm commit` puts code and `.pmm/` updates in one commit with structured trailers.
-- **Automatic recording** — an OpenClaw hook captures code changes, ops work, and troubleshooting from real sessions; no manual `pmm` call required.
+- **Explicit commits.** The agent or developer reviews changes and runs `pmm commit`. PMM never reads chat trajectories or commits in the background.
 - **Retroactive backfill** — commits made before PMM existed can be linked afterwards; Git history is never rewritten.
 - **Project-level linking** — records point to commits and commits point to records.
 - **Live verification** — checks documented ports, containers, and HTTP health against the actual machine; remote rows stay `UNKNOWN` instead of pretending.
@@ -53,28 +53,17 @@ PMM makes project memory a **file-and-Git problem** instead of a prompt problem:
    code + archive + trailers (PMM-Record, PMM-Intent, PMM-Verify, PMM-Describes)
 ```
 
-Automatic capture (optional OpenClaw integration):
-
-```text
-message:sent / session boundaries
-  → hook spawns `pmm capture --session <key>` (detached, no LLM)
-  → reads the session trajectory, extracts commands/files/outcomes
-  → writes a devlog or incident into the matching `.pmm/`
-  → commits only the archive, linked by `PMM-Describes`
-```
-
 ## Requirements
 
 - Node.js 18 or newer
 - Git 2.30 or newer (for `git switch`, trailers, and archive)
-- Optional: an OpenClaw Gateway for automatic capture and the `pmm` skill
-
-PMM has **no runtime npm dependencies**.
+- Backup and restore use GNU tar and gzip. The backup destination must support hard links.
+- The CLI works standalone with no runtime npm dependencies. The OpenClaw skill is optional.
 
 ## Install
 
 ```bash
-git clone https://github.com/<you>/openclaw-pmm.git
+git clone https://github.com/LL1001/openclaw-pmm.git
 cd openclaw-pmm
 
 # Option A: link the CLI
@@ -84,35 +73,20 @@ npm link                 # or: ./install.sh
 ./bin/pmm --version
 ```
 
-For OpenClaw integration (optional):
+For OpenClaw, copy `skills/pmm/` into the workspace skills directory and put the updated CLI on the agent's PATH.
 
-```bash
-# Skill: copy into your workspace skills directory
-cp -r skills/pmm <workspace>/skills/
+### Upgrading from v1.0.0
 
-# Hook: copy into your workspace hooks directory
-cp -r hooks/pmm-capture <workspace>/hooks/
-openclaw hooks enable pmm-capture
-
-# Make the hook find the CLI
-export PMM_BIN="$PWD/bin/pmm"
-```
-
-Two optional Gateway automations (recommended):
-
-| Name | Schedule | Command |
-| --- | --- | --- |
-| `pmm-capture-recent` | every 10 minutes | `pmm capture --recent --minutes 120 --quiet` |
-| `pmm-maintain-daily` | daily 04:30 | `pmm maintain --since "2 days ago" --quiet` |
-
-Both are plain command jobs — no model calls.
+Update the CLI and skill. Disable the old `pmm-capture` hook and the `pmm-capture-recent` and `pmm-maintain-daily` jobs. Check their executable paths. A job pinned to an older script still runs that version. Keep the project's Git hooks.
 
 ## Quick start
 
 ```bash
 cd /srv/my-project
 pmm init                      # create .pmm/, install Git hooks, register project
-
+# Review the initial notes, then commit them explicitly.
+git add .pmm
+pmm commit -m "docs: initialize project memory"
 pmm context                   # read the brief (≤8k chars)
 # ... make a change ...
 pmm commit -a -m "feat(api): add health endpoint" \
@@ -141,10 +115,8 @@ pmm backup --out /backups/my-project.tgz
 | `pmm archive [ref]` | Export code + archive as a tarball |
 | `pmm milestone <name>` | Annotated tag with a brief excerpt |
 | `pmm log --draft` | Create a devlog draft |
-| `pmm capture --session <key>` | Record from an OpenClaw session |
-| `pmm backfill [--since <ref>]` | Link historical commits without records |
-| `pmm curate --missed` | Backstop scan for missed work |
-| `pmm maintain` | Daily maintenance + audit |
+| `pmm backfill [--since <ref>]` | Write unstaged drafts in the current project |
+| `pmm maintain` | Audit the current project only |
 | `pmm verify [--live]` | Static and live checks |
 | `pmm audit` | Secrets, duplicates, growth, missing archives |
 | `pmm backup / restore` | Tarball with manifest; restore validates |
@@ -166,18 +138,9 @@ PMM-Status: done
 PMM-Actor: ai
 ```
 
-`pmm commit` writes them automatically. `PMM-Describes` links an archive-only commit to the code commit (or to a `worktree:<hash>` when the change is not committed yet), so a restore knows which code version the notes describe.
+`pmm init` prepares files and hooks. Review `git status`, update the relevant notes, stage the intended files and run `pmm commit`. Use `-a` only when all changes belong to this task. For troubleshooting without code changes, stage and commit an incident report explicitly.
 
-**Rule:** PMM never stores diffs or file snapshots. Git already does that.
-
-## Automatic recording
-
-- Triggered by `message:sent` and session boundaries (new/reset/compact).
-- The hook spawns a detached process and returns immediately — the reply is never blocked.
-- **No LLM calls.** Capture parses the local trajectory, extracts commands, exit codes, changed files, and the assistant's conclusion, then writes Markdown.
-- Deduplicated by content fingerprint; records within 30 minutes of the same session are appended.
-- Commits without archives get a retroactive record (`pmm backfill`), never a rewritten history.
-- Cross-project sessions are attributed by the evidence of each turn: `cd` paths and written files. A chat-only turn writes nothing.
+Run commands inside each project's own repository. Root discovery stops at a nested Git repository. If set, `PMM_ROOT` must match the current project. Legacy `capture` and `curate` calls are inert.
 
 ## Cross-session recovery
 
@@ -199,7 +162,11 @@ pmm restore /backups/my-project.tgz --to /srv/restore
 # HEAD a1b2c3d · clean · .pmm present · verify passed
 ```
 
-The archive contains code, `.git`, `.pmm/`, and a generated `.pmm/handoff/connections.md` (hosts, users, ports, jump hosts, deploy paths — never passwords or keys).
+Keep the archive and its adjacent `.manifest.json` together. Choose a new output path outside the project and pause writes during backup. Back up external volumes and databases separately.
+
+Restore only trusted backups. PMM checks the byte count and SHA-256, then checks the project name, Git HEAD, Git objects and PMM archive in a temporary directory before moving it to an empty destination. Legacy packages missing the manifest cannot be restored directly. To recover one file from Git use `pmm restore <sha> <path>`.
+
+The archive includes working files, Git history and PMM notes. A server table also produces a connection snapshot. Git-ignored files may be included. Keep backups private.
 
 ## Infrastructure memory
 
@@ -226,26 +193,21 @@ Projects declare their servers in `.pmm/environment.md`:
 - No secrets are written to `.pmm/`: only locations such as “token in `/etc/app/env`”.
 - `pmm commit` scans staged diffs and blocks likely secrets before commit.
 - `pmm audit` scans tracked and untracked files, and supports an explicit `.pmm/auditignore` for test fixtures.
-- Hooks and automations run local commands only; capture performs no network calls.
 - The archive is plain text and reviewable with `git diff`.
 
 ## Limitations
 
-- Capture reads OpenClaw's redacted trajectory; some command output is replaced with placeholders, so records emphasize commands, exit codes, and conclusions.
-- A session working on several projects is attributed per turn; use separate sessions for unrelated projects.
 - `verify --live` can only prove local claims; remote rows are `UNKNOWN` by design.
-- Automatic capture requires OpenClaw; the rest of PMM works standalone.
 
 ## Repository layout
 
 ```text
 bin/pmm                 CLI entry
-lib/                    core, commands, hooks, templates, index, capture, ops, infra
+lib/                    core, commands, hooks, templates, index, maintenance, ops, infra
 skills/pmm/SKILL.md     OpenClaw skill (behavior contract)
-hooks/pmm-capture/      OpenClaw internal hook
 docs/ARCHITECTURE.md    design notes
 examples/demo/.pmm/     sanitized example archive
-test/                   run, capture, ops, stability suites
+test/                   run, workflow, ops, restore suites
 ```
 
 ## License

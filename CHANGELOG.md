@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Removed reply-time capture and automatic commits. Update the CLI and skill and disable old capture jobs.
+- Isolated project resolution and same-name registry entries. Backfill now produces unstaged drafts.
+- Enforced tar exclusions, manifest verification and staged restore. Restored single-file Git recovery.
+
 ## v1.0.0 — 2026-10-23
 
 Initial public release.
